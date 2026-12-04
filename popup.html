@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  body {
+    width: 340px; margin: 0; padding: 14px;
+    font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    font-size: 13px; background: #1e1e1e; color: #d4d4d4;
+  }
+  h3 { margin: 0 0 10px; font-size: 14px; color: #4ec9b0; }
+  h4 { margin: 14px 0 8px; font-size: 12px; color: #9cdcfe; }
+  .status {
+    padding: 10px 12px; border-radius: 6px;
+    background: #252526; border: 1px solid #333;
+    margin-bottom: 10px; line-height: 1.4;
+  }
+  .status .num { color: #fff; font-weight: 700; font-size: 18px; }
+  .status .lbl { color: #888; font-size: 12px; }
+  .status.warn { border-color: #6b1f1f; color: #f48771; }
+  button {
+    display: block; width: 100%; padding: 8px 12px;
+    margin-bottom: 6px; border: none; border-radius: 4px;
+    cursor: pointer; font-size: 13px; font-family: inherit;
+    background: #0e639c; color: #fff;
+  }
+  button:hover { background: #1177bb; }
+  button.secondary { background: #3a3a3a; }
+  button.secondary:hover { background: #4a4a4a; }
+  button.danger { background: #6b1f1f; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .row { display: flex; gap: 6px; }
+  .row button { flex: 1; }
+  .toggle {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 10px; padding-top: 8px; border-top: 1px solid #333;
+  }
+  .hint {
+    color: #666; font-size: 11px; line-height: 1.4;
+    margin-top: 10px; border-top: 1px solid #333; padding-top: 8px;
+  }
+  code { background: #2a2a2a; padding: 1px 5px; border-radius: 3px;
+         color: #dcdcaa; font-size: 11px; }
+</style>
+</head>
+<body>
+  <h3>Kibana Log Beautifier</h3>
+
+  <div id="status" class="status">
+    <span class="lbl">Проверка…</span>
+  </div>
+
+  <button id="openBtn" disabled>📋 Открыть окно логов</button>
+  <button id="clearBtn" class="secondary" disabled>🗑 Очистить буфер</button>
+
+  <h4>Выгрузка по требованию</h4>
+  <div id="exportStatus" class="status">
+    <span class="lbl">Сначала выполните любой поиск в Discover.</span>
+  </div>
+
+  <button id="exportBtn" disabled>⬇ Выгрузить текущий запрос</button>
+  <button id="cancelExportBtn" class="danger" disabled>✕ Отменить выгрузку</button>
+
+  <div class="row">
+    <button id="downloadExportBtn" disabled>⬇ Скачать .txt</button>
+    <button id="copyExportBtn" class="secondary" disabled>📋 Копировать</button>
+  </div>
+
+  <div class="toggle">
+    <input type="checkbox" id="autoCapture">
+    <label for="autoCapture">Автоматически накапливать логи</label>
+  </div>
+
+  <div class="hint">
+    Работает на <code>kibana.rshbdev.ru</code>.<br>
+    Обычный режим — буфер последних ответов.<br>
+    «Выгрузить текущий запрос» — повторяет последний поиск и собирает все строки.
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
