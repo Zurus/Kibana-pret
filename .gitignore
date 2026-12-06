@@ -4,3 +4,6 @@ debug/
 # Временные файлы
 .tmp-*.cjs
 *.log
+
+# IDE
+.idea/
