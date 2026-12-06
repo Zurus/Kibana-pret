@@ -32,7 +32,7 @@
     let currentFilter = '';
     let renderTimer = 0;
 
-    let autoCapture = true;
+    let autoCapture = false; // Уровень 2: по умолчанию страница не накапливает логи
 
     // Последний перехваченный запрос — только метаданные, ответ не парсим для этого
     let lastRequest = null;
@@ -217,6 +217,11 @@
             // Ответа на этот запрос ещё нет — сбрасываем данные быстрого пути
             lastResponse = null;
             lastResponseText = null;
+            // Новый поиск — результат предыдущей выгрузки уже не актуален
+            if (!exportState.running) {
+                exportState = { running: false, done: 0, total: 0, error: null, limited: false, cancelled: false, result: null };
+            }
+            updateFab();
         } catch (_) {}
     }
 
@@ -269,7 +274,10 @@
     function cancelExport() {
         if (!exportState.running) return;
         exportState.cancelled = true;
+        exportState.running = false;
+        exportState.error = 'Выгрузка отменена';
         try { exportAbort && exportAbort.abort(); } catch (_) {}
+        updateFab();
     }
 
     function ensureLastResponse() {
@@ -329,6 +337,9 @@
 
     async function runExportLoop() {
         const rows = [];
+        // Работаем со своим объектом состояния: если во время выгрузки начнётся
+        // новая, старый цикл (умирая) не затрёт её результат
+        const st = exportState;
         try {
             const base = JSON.parse(lastRequest.body);
 
@@ -364,7 +375,7 @@
             let total = null;
 
             while (true) {
-                if (exportState.cancelled) throw new Error('cancelled');
+                if (st.cancelled) throw new Error('cancelled');
 
                 // origFetch, а не fetch: повторные запросы экспорта не должны
                 // перехватываться нашим же обёртывающим (иначе каждая страница
@@ -387,11 +398,11 @@
                 const pageLogs = extractLogs(data);
                 rows.push(...pageLogs);
 
-                exportState.done = rows.length;
-                exportState.total = total || rows.length;
+                st.done = rows.length;
+                st.total = total || rows.length;
 
                 if (rows.length >= MAX_EXPORT_ROWS) {
-                    exportState.limited = true;
+                    st.limited = true;
                     break;
                 }
 
@@ -407,16 +418,17 @@
             }
 
             rows.sort(fastCmp);
-            exportState.result = buildTxt(rows, exportMeta());
-            exportState.running = false;
+            st.result = buildTxt(rows, exportMeta());
+            st.running = false;
         } catch (e) {
-            exportState.running = false;
-            if (exportState.cancelled || e.name === 'AbortError') {
-                exportState.error = 'Выгрузка отменена';
+            st.running = false;
+            if (st.cancelled || e.name === 'AbortError') {
+                st.error = 'Выгрузка отменена';
             } else {
-                exportState.error = e.message || String(e);
+                st.error = e.message || String(e);
             }
         }
+        updateFab();
     }
 
     function downloadExport() {
@@ -440,13 +452,67 @@
     }
 
     // ------------------------------------------------------------
-    // FAB
+    // FAB — кнопка выгрузки (Уровень 2: модалку не открывает)
+    //   нет запроса  → 📋 (клик — подсказка)
+    //   готов        → ⬇  (клик — начать выгрузку)
+    //   идёт         → %  (клик — отменить)
+    //   готово       → ✓  (клик — скачать .txt)
+    //   ошибка       → ⬇  (клик — повторить)
     // ------------------------------------------------------------
+    let toastTimer = 0;
+
+    const fmtInt = n => String(n ?? 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+    function toast(msg) {
+        try {
+            let t = document.getElementById('kbv-toast');
+            if (!t) {
+                t = document.createElement('div');
+                t.id = 'kbv-toast';
+                t.style.cssText = `
+                    position: fixed !important; right: 24px !important; bottom: 92px !important;
+                    background: #252526 !important; color: #fff !important;
+                    padding: 8px 14px !important; border-radius: 6px !important;
+                    font-size: 13px !important; font-family: system-ui, sans-serif !important;
+                    z-index: 2147483647 !important; box-shadow: 0 2px 12px rgba(0,0,0,.5) !important;
+                    border: 1px solid #444 !important; max-width: 340px !important;
+                    transition: opacity .4s !important;
+                `;
+                document.body.appendChild(t);
+            }
+            t.textContent = msg;
+            t.style.opacity = '1';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { t.style.opacity = '0'; }, 2500);
+        } catch (_) {}
+    }
+
+    function fabState() {
+        if (!lastRequest) return 'noReq';
+        if (exportState.running) return 'running';
+        if (exportState.result) return 'done';
+        return 'ready';
+    }
+
+    function onFabClick() {
+        const st = fabState();
+        if (st === 'noReq') { toast('Сначала выполните поиск в Discover'); return; }
+        if (st === 'running') { cancelExport(); toast('Выгрузка отменена'); return; }
+        if (st === 'done') { downloadExport(); toast('Скачивание: ' + exportState.done + ' строк'); return; }
+        startExport().then(s => {
+            updateFab();
+            if (!s) return;
+            if (s.running) toast('Выгрузка началась…');
+            else if (s.error) toast(s.error);
+            else if (s.hasResult) toast('Готово: ' + s.done + ' строк. Клик — скачать.');
+        }).catch(() => {});
+    }
+
     function createFab() {
         const fab = document.createElement('button');
         fab.id = FAB_ID;
         fab.type = 'button';
-        fab.title = 'Открыть логи Kibana';
+        fab.title = 'Kibana Log Beautifier';
         fab.style.cssText = `
             position: fixed !important;
             right: 20px !important;
@@ -467,18 +533,36 @@
             line-height: 1 !important;
             font-family: system-ui, sans-serif !important;
         `;
-        fab.addEventListener('click', openModal);
+        fab.addEventListener('click', onFabClick);
         document.body.appendChild(fab);
         return fab;
     }
 
     function updateFab() {
         if (!document.body) return;
+        const st = fabState();
+        if (st === 'noReq') return; // до первого поиска кнопку не показываем
         let fab = document.getElementById(FAB_ID);
         if (!fab) fab = createFab();
-        const n = allLogs.length;
-        fab.textContent = n > 0 ? (n > 99 ? '99+' : String(n)) : '📋';
-        fab.title = 'Логов: ' + n + '. Клик — открыть.';
+        const e = exportState;
+        let text, title, bg;
+        if (st === 'running') {
+            const pct = e.total > 0 ? Math.min(99, Math.round(e.done * 100 / e.total)) : null;
+            text = pct !== null ? pct + '%' : '…';
+            title = 'Выгрузка: ' + (e.total ? fmtInt(e.done) + ' / ' + fmtInt(e.total) : fmtInt(e.done)) + ' строк. Клик — отменить.';
+            bg = '#b8860b';
+        } else if (st === 'done') {
+            text = '✓';
+            title = 'Готово: ' + fmtInt(e.done) + ' строк. Клик — скачать .txt.';
+            bg = '#2e7d32';
+        } else {
+            text = '⬇';
+            title = e.error ? e.error + '. Клик — повторить.' : 'Выгрузить текущий запрос (клик)';
+            bg = '#0e639c';
+        }
+        fab.textContent = text;
+        fab.title = title;
+        fab.style.background = bg;
     }
 
     // ------------------------------------------------------------
@@ -891,6 +975,8 @@
     else document.addEventListener('DOMContentLoaded', () => {
         if (document.body) updateFab();
     }, { once: true });
+    // Прогресс выгрузки на FAB
+    setInterval(updateFab, 700);
 
     // ------------------------------------------------------------
     // Публичный API для popup
@@ -920,8 +1006,12 @@
 
         // Автоматическое накопление логов
         setAutoCapture: v => { autoCapture = !!v; },
-        getAutoCapture: () => autoCapture
+        getAutoCapture: () => autoCapture,
+
+        // Отладка/тесты
+        refreshFab: updateFab,
+        fabState: () => fabState()
     };
 
-    console.log('[KB-Viewer] content.js v2.5 инициализирован, API: window.__kbv');
+    console.log('[KB-Viewer] content.js v2.6 инициализирован, API: window.__kbv');
 })();

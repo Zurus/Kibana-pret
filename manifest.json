@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kibana / OpenSearch Log Beautifier",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Перехватывает JSON-логи Kibana/OpenSearch и показывает их в читаемом окне с фильтрами и выгрузкой в .txt",
   "author": "you",
   "permissions": ["clipboardWrite", "scripting", "storage"],

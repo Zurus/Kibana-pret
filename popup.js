@@ -1,17 +1,15 @@
-/* Popup Kibana Log Beautifier */
+/* Popup Kibana Log Beautifier (Уровень 2: одна главная кнопка) */
 
 const KIBANA_HOST = 'kibana.rshbdev.ru';
 
 const statusEl = document.getElementById('status');
-const openBtn  = document.getElementById('openBtn');
-const clearBtn = document.getElementById('clearBtn');
-
-const exportStatusEl = document.getElementById('exportStatus');
-const exportBtn = document.getElementById('exportBtn');
-const cancelExportBtn = document.getElementById('cancelExportBtn');
-const downloadExportBtn = document.getElementById('downloadExportBtn');
-const copyExportBtn = document.getElementById('copyExportBtn');
+const mainBtn = document.getElementById('mainBtn');
+const copyRow = document.getElementById('copyRow');
+const copyBtn = document.getElementById('copyBtn');
 const autoCaptureEl = document.getElementById('autoCapture');
+const openBtn = document.getElementById('openBtn');
+const clearBtn = document.getElementById('clearBtn');
+const bufCountEl = document.getElementById('bufCount');
 
 let pollTimer = 0;
 
@@ -28,7 +26,7 @@ async function callInMain(tabId, fnName, ...args) {
     try {
         const [res] = await chrome.scripting.executeScript({
             target: { tabId, allFrames: false },
-            world:  'MAIN',
+            world: 'MAIN',
             func: (name, ...a) => {
                 if (!window.__kbv) return null;
                 const f = window.__kbv[name];
@@ -48,14 +46,10 @@ function setStatus(html, warn = false) {
     statusEl.innerHTML = html;
 }
 
-function setExportStatus(html, warn = false) {
-    exportStatusEl.classList.toggle('warn', warn);
-    exportStatusEl.innerHTML = html;
-}
-
-function setEnabled(on) {
-    openBtn.disabled  = !on;
-    clearBtn.disabled = !on;
+function setMain(label, disabled, danger) {
+    mainBtn.textContent = label;
+    mainBtn.disabled = !!disabled;
+    mainBtn.classList.toggle('danger', !!danger);
 }
 
 function pluralLogs(n) {
@@ -70,50 +64,45 @@ function fmt(n) {
 }
 
 function renderExportStatus(s) {
+    copyRow.style.display = (s && s.hasResult) ? 'flex' : 'none';
+
     if (!s || !s.hasRequest) {
-        setExportStatus('<span class="lbl">Сначала выполните любой поиск в Discover.</span>');
-        exportBtn.disabled = true;
-        cancelExportBtn.disabled = true;
-        downloadExportBtn.disabled = true;
-        copyExportBtn.disabled = true;
+        setStatus('<span class="lbl">Сначала выполните любой поиск в Discover.</span>');
+        setMain('⬇ Выгрузить текущий запрос', true);
         return;
     }
 
     if (s.running) {
-        setExportStatus(
+        setStatus(
             `<span class="num">${fmt(s.done)}</span> ` +
             `<span class="lbl">/ ${s.total ? fmt(s.total) : '…'} строк</span><br>` +
             `<span class="lbl">Выгрузка выполняется…</span>`
         );
-        exportBtn.disabled = true;
-        cancelExportBtn.disabled = false;
-        downloadExportBtn.disabled = true;
-        copyExportBtn.disabled = true;
+        setMain('✕ Отменить выгрузку', false, true);
         return;
     }
 
-    if (s.error) {
-        setExportStatus(
+    if (s.error && !s.hasResult) {
+        setStatus(
             `<span class="lbl">${s.error}</span>` +
             (s.limited ? '<br><span class="lbl">Достигнут лимит 50 000 строк.</span>' : '')
         , true);
-        exportBtn.disabled = false;
-        cancelExportBtn.disabled = true;
-        downloadExportBtn.disabled = !!s.hasResult;
-        copyExportBtn.disabled = !s.hasResult;
+        setMain('⚠ Повторить выгрузку', false);
         return;
     }
 
-    setExportStatus(
-        `<span class="num">${fmt(s.done)}</span> ` +
-        `<span class="lbl">строк готово к выгрузке</span>` +
-        (s.limited ? '<br><span class="lbl">Лимит 50 000 строк достигнут.</span>' : '')
-    );
+    if (s.hasResult) {
+        setStatus(
+            `<span class="num">${fmt(s.done)}</span> ` +
+            `<span class="lbl">строк готово к скачиванию</span>` +
+            (s.limited ? '<br><span class="lbl">Лимит 50 000 строк достигнут.</span>' : '')
+        );
+        setMain(`⬇ Скачать файл (${fmt(s.done)} строк)`, false);
+        return;
+    }
 
-    exportBtn.disabled = false;
-    cancelExportBtn.disabled = true;
-    downloadExportBtn.disabled = !s.hasResult;
-    copyExportBtn.disabled = !s.hasResult;
+    setStatus('<span class="lbl">Готово к выгрузке. Клик — собрать файл.</span>');
+    setMain('⬇ Выгрузить текущий запрос', false);
 }
 
 function stopPolling() {
@@ -132,24 +121,13 @@ function startPolling(tabId) {
     }, 500);
 }
 
-async function refreshBaseStatus(tab) {
+async function refreshBufCount(tab) {
     const count = await callInMain(tab.id, 'getCount');
-
     if (count === null) {
-        setStatus(
-            '<span class="lbl">На этой вкладке плагин ещё не загрузился.<br>' +
-            'Обновите страницу (F5) и попробуйте снова.</span>', true
-        );
-        setEnabled(false);
+        bufCountEl.textContent = 'Плагин не загрузился — обновите страницу (F5).';
         return false;
     }
-
-    setStatus(
-        `<span class="num">${count}</span> ` +
-        `<span class="lbl">${pluralLogs(count)} поймано</span><br>` +
-        `<span class="lbl">Сделайте запрос в Kibana — счётчик обновится.</span>`
-    );
-    setEnabled(true);
+    bufCountEl.textContent = 'В буфере: ' + count + ' ' + pluralLogs(count) + '.';
     return true;
 }
 
@@ -158,19 +136,25 @@ async function refreshBaseStatus(tab) {
 
     if (!isKibana(tab)) {
         setStatus('<span class="lbl">Откройте вкладку Kibana, чтобы плагин работал.</span>', true);
-        setEnabled(false);
-        renderExportStatus(null);
+        setMain('⬇ Выгрузить текущий запрос', true);
+        bufCountEl.textContent = '';
         return;
     }
 
-    // Восстановить тумблер
+    // Тумблер (по умолчанию выключен)
     const stored = await chrome.storage.local.get(['kbv_auto_capture']);
-    const auto = stored.kbv_auto_capture !== false;
+    const auto = stored.kbv_auto_capture === true;
     autoCaptureEl.checked = auto;
     await callInMain(tab.id, 'setAutoCapture', auto);
 
-    const ok = await refreshBaseStatus(tab);
-    if (!ok) return;
+    if (!await refreshBufCount(tab)) {
+        setStatus(
+            '<span class="lbl">На этой вкладке плагин ещё не загрузился.<br>' +
+            'Обновите страницу (F5) и попробуйте снова.</span>', true
+        );
+        setMain('⬇ Выгрузить текущий запрос', true);
+        return;
+    }
 
     // Последний запрос мог быть сделан до открытия popup
     const meta = await callInMain(tab.id, 'lastRequestMeta');
@@ -194,6 +178,40 @@ autoCaptureEl.addEventListener('change', async () => {
     await callInMain(tab.id, 'setAutoCapture', value);
 });
 
+mainBtn.addEventListener('click', async () => {
+    const tab = await getActiveTab();
+    if (!isKibana(tab)) return;
+
+    const s = await callInMain(tab.id, 'exportStatus');
+
+    if (s && s.running) {
+        await callInMain(tab.id, 'cancelExport');
+    } else if (s && s.hasResult) {
+        await callInMain(tab.id, 'downloadExport');
+    } else {
+        const r = await callInMain(tab.id, 'startExport');
+        if (r && r.running) startPolling(tab.id);
+    }
+
+    // Состояние могло смениться (быстрый путь / отмена) — перечитываем
+    setTimeout(async () => {
+        const s2 = await callInMain(tab.id, 'exportStatus');
+        renderExportStatus(s2);
+        if (s2 && s2.running) startPolling(tab.id);
+    }, 150);
+});
+
+copyBtn.addEventListener('click', async () => {
+    const tab = await getActiveTab();
+    if (!isKibana(tab)) return;
+
+    const ok = await callInMain(tab.id, 'copyExport');
+    if (ok) {
+        copyBtn.textContent = '✓ Скопировано';
+        setTimeout(() => copyBtn.textContent = '📋 Копировать в буфер обмена', 1200);
+    }
+});
+
 openBtn.addEventListener('click', async () => {
     const tab = await getActiveTab();
     if (!isKibana(tab)) return;
@@ -206,46 +224,5 @@ clearBtn.addEventListener('click', async () => {
     if (!isKibana(tab)) return;
 
     await callInMain(tab.id, 'clear');
-    await refreshBaseStatus(tab);
-});
-
-exportBtn.addEventListener('click', async () => {
-    const tab = await getActiveTab();
-    if (!isKibana(tab)) return;
-
-    const s = await callInMain(tab.id, 'startExport');
-    renderExportStatus(s);
-
-    if (s && s.running) startPolling(tab.id);
-});
-
-cancelExportBtn.addEventListener('click', async () => {
-    const tab = await getActiveTab();
-    if (!isKibana(tab)) return;
-
-    await callInMain(tab.id, 'cancelExport');
-
-    // Дать AbortController завершить текущий fetch
-    setTimeout(async () => {
-        const s = await callInMain(tab.id, 'exportStatus');
-        renderExportStatus(s);
-        if (s && s.running) startPolling(tab.id);
-    }, 100);
-});
-
-downloadExportBtn.addEventListener('click', async () => {
-    const tab = await getActiveTab();
-    if (!isKibana(tab)) return;
-    await callInMain(tab.id, 'downloadExport');
-});
-
-copyExportBtn.addEventListener('click', async () => {
-    const tab = await getActiveTab();
-    if (!isKibana(tab)) return;
-
-    const ok = await callInMain(tab.id, 'copyExport');
-    if (ok) {
-        copyExportBtn.textContent = '✓ Скопировано';
-        setTimeout(() => copyExportBtn.textContent = '📋 Копировать', 1200);
-    }
+    await refreshBufCount(tab);
 });
