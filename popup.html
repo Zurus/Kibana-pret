@@ -32,6 +32,13 @@
   .row { display: flex; gap: 6px; }
   .row button { flex: 1; }
   .divider { border-top: 1px solid #333; margin: 12px 0 10px; }
+  .envs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .envs button {
+    padding: 6px 0; font-size: 12px; font-weight: 600;
+    background: #3a3a3a; color: #9a9a9a;
+  }
+  .envs button:hover { background: #4a4a4a; }
+  .envs button.active { background: #0e639c; color: #fff; }
   .opt {
     display: flex; align-items: center; gap: 8px;
     margin-bottom: 8px; font-size: 12px; color: #9a9a9a;
@@ -43,6 +50,11 @@
 </head>
 <body>
   <h3>Kibana Log Beautifier</h3>
+
+  <div class="envs">
+    <button id="envTest" title="Перейти на тестовый стенд">Тест</button>
+    <button id="envProd" title="Перейти на прода">Прода</button>
+  </div>
 
   <div id="status" class="status">
     <span class="lbl">Проверка…</span>
@@ -66,8 +78,8 @@
   <div id="bufCount" class="hint" style="margin-top:6px"></div>
 
   <div class="hint" style="margin-top:10px">
-    Работает на <code>kibana.rshbdev.ru</code>.<br>
-    Кнопка (FAB) на странице Kibana — то же действие.
+    Окружение — по активной вкладке. Кнопка выше переключает вкладку.
+    Кнопка (FAB) на странице Kibana — то же действие, что и главная.
   </div>
 
   <script src="popup.js"></script>
